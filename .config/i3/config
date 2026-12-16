@@ -38,11 +38,13 @@ exec_always --no-startup-id setxkbmap -layout us,ara -option grp:alt_shift_toggl
 # Autostart
 # ──────────────────────────────────────────────
 exec --no-startup-id ~/dotfiles/scripts/theme-switcher.sh restore
-exec --no-startup-id ~/.config/polybar/launch.sh
-exec --no-startup-id dunst
+# Compositor: quickshell's pill is a transparent window, without one it's black.
+exec --no-startup-id picom --config ~/.config/picom/picom.conf
+# The pill (bar, launcher, notifications, clipboard history…), as on niri.
+# It is the notification daemon too, so no dunst; it replaces polybar.
+exec --no-startup-id quickshell
 
 exec --no-startup-id bash -c 'sleep 1; [[ -f ~/.cache/current_wallpaper ]] && feh --no-xinerama --bg-fill "$(cat ~/.cache/current_wallpaper)" || feh --no-xinerama --bg-fill ~/dotfiles/wallpapers/wall.png'
-exec --no-startup-id vicinae server
 
 # ──────────────────────────────────────────────
 # Keybindings — matching niri
@@ -57,26 +59,19 @@ bindsym $mod+e exec nautilus
 # App launcher (rofi)
 bindsym $mod+Shift+space exec ~/.config/rofi/launcher/launcher.sh
 
-# Vicinae toggle
-bindsym $mod+space exec vicinae toggle
-
-# Power menu
-bindsym $mod+p exec vicinae "vicinae://launch/power"
-
-# Clipboard history
-bindsym $mod+v exec vicinae "vicinae://launch/clipboard/history"
-
 # Calculator
 bindsym $mod+c exec ~/.config/rofi/launcher/calc.sh
 
-# Web search
-bindsym $mod+w exec ~/dotfiles/scripts/vicinae-web.sh
-
-# Wallpaper picker
-bindsym $mod+Shift+w exec ~/dotfiles/scripts/vicinae-wallpaper.sh
-
-# Theme switcher
-bindsym $mod+t exec ~/dotfiles/scripts/vicinae-theme.sh
+# Quickshell surfaces (same keys as niri)
+bindsym $mod+space exec --no-startup-id qs ipc call pill launcher
+bindsym $mod+p exec --no-startup-id qs ipc call pill power
+bindsym $mod+v exec --no-startup-id qs ipc call pill clipboard
+bindsym $mod+n exec --no-startup-id qs ipc call pill notifications
+bindsym $mod+a exec --no-startup-id qs ipc call pill agents
+bindsym $mod+t exec --no-startup-id qs ipc call pill tasks
+bindsym $mod+w exec --no-startup-id qs ipc call pill web
+bindsym $mod+Shift+w exec --no-startup-id qs ipc call pill wallpaper
+bindsym $mod+Shift+t exec --no-startup-id qs ipc call pill themes
 
 # Screenshot
 bindsym Print exec ~/dotfiles/scripts/screenshot-x11.sh
@@ -198,7 +193,6 @@ for_window [class="mpv"] floating enable
 for_window [class="imv"] floating enable
 for_window [class="org.gnome.Calculator"] floating enable
 for_window [title="^Picture-in-Picture$"] floating enable
-for_window [class="(?i)vicinae"] floating enable, move position center
 
 # ──────────────────────────────────────────────
 # Exit / Reload

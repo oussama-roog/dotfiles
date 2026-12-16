@@ -111,16 +111,14 @@ Singleton {
     }
 
     /**
-     * Focus a Niri window matching the notification's app by matching app_id
-     * or title against desktopEntry/appName.
+     * Focus a window matching the notification's app by matching app_id
+     * (class on i3) or title against desktopEntry/appName.
      */
     function raiseWindow(n) {
         if (!n) return;
         var token = String(n.desktopEntry && n.desktopEntry.length ? n.desktopEntry : (n.appName || "")).toLowerCase();
         if (token.length === 0) return;
-        Quickshell.execDetached(["sh", "-c",
-            "wid=$(niri msg -j windows | jq -r --arg q \"$1\" 'first(.[] | select((.app_id | ascii_downcase | contains($q)) or (.title | ascii_downcase | contains($q))) | .id)'); [ -n \"$wid\" ] && niri msg action focus-window --id \"$wid\"",
-            "sh", token]);
+        Session.focusApp(token);
     }
 
     /**

@@ -7,11 +7,20 @@ import Quickshell.Wayland
 import "services"
 
 /**
- * Entry point. Two layer-shell windows per monitor:
- *   - `reserve`  an empty strip claiming an exclusive zone the height of the
- *                rest pill, so tiled windows always sit below it.
- *   - `overlay`  a full-screen transparent Overlay layer hosting the morphing
- *                pill anchored at top-centre.
+ * Entry point. Per monitor, two windows:
+ *   - `reserve`  an empty strip as tall as the rest pill that claims that much
+ *                space, so tiled windows always sit below it.
+ *   - `overlay`  a full-screen transparent window hosting Overlay (the
+ *                morphing pill and its two dots) anchored at top-centre.
+ *
+ * The overlay window differs per session (Session.x11):
+ *   niri  a layer-shell window on the Overlay layer.
+ *   i3    an override-redirect popup anchored to the reserve strip, which
+ *         is an X11 dock. A PanelWindow can't be used: i3 puts docks in its
+ *         bar area and would shrink every tiled window to fit a full-screen
+ *         one. i3 never focuses an unmanaged window, so while a surface is
+ *         open scripts/qs-x11-focus takes X input focus, rofi-style. Needs a
+ *         compositor (picom) for the transparency.
  *
  * Surfaces open via `qs ipc call pill <name>`: launcher, web, clipboard,
  * wallpaper, power, themes, notifications, agents (`claude` is
@@ -55,33 +64,41 @@ ShellRoot {
         root.openSurface = "";
     }
 
+    function scaleFor(screen) {
+        return screen ? (screen.height / 1080) * Flags.uiScale : 1;
+    }
+
+    /** Claims the rest pill's height along the top edge. Draws nothing, takes no input. */
+    component Reserve: PanelWindow {
+        readonly property real zone: 38 * root.scaleFor(screen)
+
+        color: "transparent"
+        exclusionMode: ExclusionMode.Normal
+        exclusiveZone: zone
+        aboveWindows: true
+        anchors { top: true; left: true; right: true }
+        implicitHeight: zone
+
+        mask: Region {}
+    }
+
+    // ─── niri (Wayland) ─────────────────────────────────────────────────────
+
     Variants {
-        model: Quickshell.screens
+        model: Session.x11 ? [] : Quickshell.screens
 
-        PanelWindow {
+        Reserve {
             required property var modelData
-            readonly property real s: modelData ? (modelData.height / 1080) * Flags.uiScale : 1
-            readonly property real zone: 38 * s
-
             screen: modelData
-            color: "transparent"
-            exclusionMode: ExclusionMode.Normal
-            exclusiveZone: zone
-            aboveWindows: true
-            anchors { top: true; left: true; right: true }
-            implicitHeight: zone
-
-            mask: Region {}
         }
     }
 
     Variants {
-        model: Quickshell.screens
+        model: Session.x11 ? [] : Quickshell.screens
 
         PanelWindow {
             id: overlay
             required property var modelData
-            readonly property real s: modelData ? (modelData.height / 1080) * Flags.uiScale : 1
             readonly property string surface: root.openMon === modelData.name ? root.openSurface : ""
             readonly property bool surfaceOpen: surface.length > 0
 
@@ -102,19 +119,18 @@ ShellRoot {
             }
             Region {
                 id: notifRegion
-                item: notifPill
+                item: content.notifPill
             }
             Region {
                 id: agentRegion
-                item: agentPill
+                item: content.agentPill
             }
             Region {
                 id: pillRegion
-                readonly property real baseW: Math.max(pill.width, pill.targetW)
-                x: pill.x + (pill.width - baseW) / 2
-                y: pill.y
-                width: baseW
-                height: Math.max(pill.height, pill.targetH)
+                x: content.pillRect.x
+                y: content.pillRect.y
+                width: content.pillRect.width
+                height: content.pillRect.height
             }
             Region {
                 id: fullRegion
@@ -122,77 +138,149 @@ ShellRoot {
                 height: overlay.height
             }
 
-            MouseArea {
+            Overlay {
+                id: content
                 anchors.fill: parent
-                enabled: overlay.surfaceOpen
-                acceptedButtons: Qt.AllButtons
-                onPressed: (mouse) => {
-                    var inside = mouse.x >= pillRegion.x && mouse.x <= pillRegion.x + pillRegion.width
-                        && mouse.y >= pillRegion.y && mouse.y <= pillRegion.y + pillRegion.height;
-                    if (!inside || mouse.y <= pillRegion.y + 40 * pill.s)
-                        root.close();
+                s: root.scaleFor(overlay.modelData)
+                surface: overlay.surface
+                onCloseRequested: root.close()
+                onToggleRequested: (name) => root.toggle(name)
+            }
+
+            onSurfaceOpenChanged: if (surfaceOpen) content.focusIn()
+        }
+    }
+
+    // ─── i3 (X11) ───────────────────────────────────────────────────────────
+
+    Variants {
+        model: Session.x11 ? Quickshell.screens : []
+
+        Scope {
+            id: x11
+            required property var modelData
+            readonly property string surface: root.openMon === modelData.name ? root.openSurface : ""
+            readonly property bool surfaceOpen: surface.length > 0
+
+            Reserve {
+                id: reserve
+                screen: x11.modelData
+            }
+
+            PopupWindow {
+                id: overlay
+                anchor.window: reserve
+                anchor.rect.x: 0
+                anchor.rect.y: 0
+                implicitWidth: x11.modelData.width
+                implicitHeight: x11.modelData.height
+                visible: true
+                color: "transparent"
+
+                /**
+                 * On X11 the mask is the window's shape: it clips drawing as
+                 * well as input. At rest it pads the pills so the notch's ears
+                 * and the drop shadows aren't cut off; kept small below, where
+                 * the padding swallows clicks meant for the windows under it.
+                 */
+                mask: x11.surfaceOpen ? fullRegion : barRegion
+                readonly property real sidePad: 14 * content.s
+                readonly property real bottomPad: 10 * content.s
+                readonly property real ear: 16 * content.s
+
+                Region {
+                    id: barRegion
+                    regions: [pillRegion, notifRegion, agentRegion]
+                }
+                Region {
+                    id: pillRegion
+                    x: content.pillRect.x - overlay.ear - overlay.sidePad
+                    y: content.pillRect.y
+                    width: content.pillRect.width + 2 * (overlay.ear + overlay.sidePad)
+                    height: content.pillRect.height + overlay.bottomPad
+                }
+                Region {
+                    id: notifRegion
+                    x: content.notifPill.x - overlay.sidePad
+                    y: 0
+                    width: content.notifPill.width + 2 * overlay.sidePad
+                    height: content.notifPill.y + content.notifPill.height + overlay.bottomPad
+                }
+                Region {
+                    id: agentRegion
+                    x: content.agentPill.x - overlay.sidePad
+                    y: 0
+                    width: content.agentPill.width + 2 * overlay.sidePad
+                    height: content.agentPill.y + content.agentPill.height + overlay.bottomPad
+                }
+                Region {
+                    id: fullRegion
+                    width: overlay.width
+                    height: overlay.height
+                }
+
+                Overlay {
+                    id: content
+                    anchors.fill: parent
+                    s: root.scaleFor(x11.modelData)
+                    surface: x11.surface
+                    onCloseRequested: root.close()
+                    onToggleRequested: (name) => root.toggle(name)
+
+                    /**
+                     * Keyboard focus follows the surface. Focus is only ever
+                     * ours while a surface is open: if we hold it with none
+                     * open (a close raced a grab), hand it back. If i3 takes
+                     * it away mid-surface (a new window, a workspace switch),
+                     * close, as a click outside would.
+                     */
+                    property bool hadFocus: false
+                    Window.onActiveChanged: {
+                        if (Window.active) {
+                            if (x11.surfaceOpen)
+                                hadFocus = true;
+                            else
+                                x11.release();
+                        } else if (hadFocus) {
+                            hadFocus = false;
+                            if (x11.surfaceOpen)
+                                root.close();
+                        }
+                    }
                 }
             }
 
-            // Surfaces take focus themselves; keys they don't handle (Escape)
-            // bubble up here.
-            FocusScope {
-                id: focusScope
-                anchors.fill: parent
-                focus: overlay.surfaceOpen
-                Keys.onEscapePressed: root.close()
+            readonly property var focusCmd: [Session.scripts + "qs-x11-focus"]
 
-                Pill {
-                    id: pill
-                    anchors.top: parent.top
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    s: overlay.s
-                    surface: overlay.surface
-                    onRequestClose: root.close()
-                }
-
-                /**
-                 * Floats beside the main pill's right edge, on top of it. With
-                 * the notification centre open it docks its bell in the
-                 * centre's header slot (Notifications.bellSlot), right of the
-                 * unread count; both ends follow the notch's live edge.
-                 */
-                NotifPill {
-                    id: notifPill
-                    z: 1
-                    readonly property real restLeft: 26 * overlay.s
-                    readonly property real dockLeft: -(16 + 12) * overlay.s - dotW / 2
-                    anchors.top: parent.top
-                    anchors.topMargin: (4 + 4 * mergeT) * overlay.s
-                    anchors.left: pill.right
-                    anchors.leftMargin: restLeft + (dockLeft - restLeft) * mergeT
-                    s: overlay.s
-                    merged: overlay.surface === "notifications"
-                    onBellClicked: root.toggle("notifications")
-                }
-
-                /**
-                 * The bell's mirror on the left: agent sessions (Claude,
-                 * Antigravity) and media.
-                 * With the agents centre open it docks its sparkle in the
-                 * centre's header slot (Agents.dotSlot), left of the title.
-                 */
-                AgentPill {
-                    id: agentPill
-                    z: 1
-                    readonly property real restRight: 26 * overlay.s
-                    readonly property real dockRight: -(16 + 12) * overlay.s - dotW / 2
-                    anchors.top: parent.top
-                    anchors.topMargin: (4 + 4 * mergeT) * overlay.s
-                    anchors.right: pill.left
-                    anchors.rightMargin: restRight + (dockRight - restRight) * mergeT
-                    s: overlay.s
-                    merged: overlay.surface === "agents"
-                    onDotClicked: root.toggle("agents")
-                }
+            Process {
+                id: grabProc
+                command: x11.focusCmd.concat(["grab", String(Quickshell.processId),
+                    String(x11.modelData.x), String(x11.modelData.y),
+                    String(x11.modelData.width), String(x11.modelData.height)])
+                // Closed while grabbing: give focus straight back.
+                onExited: if (!x11.surfaceOpen) x11.release()
             }
 
-            onSurfaceOpenChanged: if (surfaceOpen) focusScope.forceActiveFocus()
+            Process {
+                id: releaseProc
+                command: x11.focusCmd.concat(["release", String(Quickshell.processId)])
+            }
+
+            function release() {
+                content.hadFocus = false;
+                if (!grabProc.running)
+                    releaseProc.running = true;
+            }
+
+            onSurfaceOpenChanged: {
+                if (surfaceOpen) {
+                    content.focusIn();
+                    if (!grabProc.running)
+                        grabProc.running = true;
+                } else {
+                    release();
+                }
+            }
         }
     }
 }

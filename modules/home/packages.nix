@@ -56,7 +56,8 @@
     awww
     rofi
     libqalculate
-    dunst
+    # no dunst: quickshell is the notification daemon, and dunst's D-Bus
+    # activation would grab org.freedesktop.Notifications before it starts
     wl-clipboard
     cliphist
     pulseaudio
@@ -74,6 +75,7 @@
     fastfetch
 
     # X11/i3 utilities
+    picom # compositor: quickshell's transparent pill needs one on X11
     polybarFull
     feh
     maim

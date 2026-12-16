@@ -78,6 +78,7 @@
         niri = "niri";
         i3 = "i3";
         polybar = "polybar";
+        picom = "picom";
         nvim = "nvim";
         quickshell = "quickshell";
         rofi = "rofi";

@@ -15,7 +15,8 @@ import "../widgets"
  *           often you launched them
  *   =       calculator (qalc); Enter copies the result
  *   >       shell actions: open a surface, lock, screenshot, random theme…
- *   :       niri keybinds read from config.kdl; Enter runs the bind
+ *   :       keybinds, read from niri's config.kdl or i3's config; Enter
+ *           runs the bind
  *   .       emoji, from Unicode's emoji-test.txt (the unicode-emoji package,
  *           linked into ~/.local/share by home-manager); Enter copies
  *   +       add a Taskwarrior task (`+ renew cert due:fri +work`); Enter adds
@@ -157,7 +158,7 @@ PillSurface {
     }
 
     function copy(text) {
-        Quickshell.execDetached(["wl-copy", "--", text]);
+        Session.copy(text);
     }
 
     function openSurface(name) {
@@ -233,7 +234,7 @@ PillSurface {
     readonly property var actionItems: [
         { title: "Lock screen", sub: "loginctl lock-session", glyph: Icons.lock, run: () => Quickshell.execDetached(["loginctl", "lock-session"]) },
         { title: "Power menu", sub: "sleep, logout, restart, shutdown", glyph: Icons.shutdown, run: () => openSurface("power") },
-        { title: "Screenshot", sub: "region, saved and copied", glyph: Icons.camera, run: () => Quickshell.execDetached([Quickshell.env("HOME") + "/dotfiles/scripts/screenshot.sh"]) },
+        { title: "Screenshot", sub: "region, saved and copied", glyph: Icons.camera, run: () => Quickshell.execDetached([Session.screenshotScript]) },
         { title: "Clipboard history", sub: "Mod+V", glyph: Icons.clipboardText, run: () => openSurface("clipboard") },
         { title: "Notifications", sub: "Mod+N", glyph: Icons.bell, run: () => openSurface("notifications") },
         { title: "Agents", sub: "Claude and Antigravity sessions, plan usage · Mod+A", glyph: Icons.sparkle, run: () => openSurface("agents") },
@@ -255,15 +256,59 @@ PillSurface {
             : [];
     }
 
-    // ─── : niri binds ────────────────────────────────────────────────────────
+    // ─── : keybinds ──────────────────────────────────────────────────────────
     property var bindItems: []
 
     FileView {
-        path: Quickshell.env("HOME") + "/.config/niri/config.kdl"
+        path: Quickshell.env("HOME") + (Session.x11 ? "/.config/i3/config" : "/.config/niri/config.kdl")
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
-        onLoaded: root.bindItems = root.parseBinds(text())
+        onLoaded: root.bindItems = Session.x11 ? root.parseI3Binds(text()) : root.parseBinds(text())
+    }
+
+    /**
+     * i3: one row per top-level `bindsym [--flags] Keys command` (binds inside
+     * `mode { }` blocks only work in that mode, so they're left out), with
+     * `set $var value` expanded. Enter hands the command to i3.
+     */
+    function parseI3Binds(conf) {
+        var vars = {}, items = [], depth = 0;
+        const expand = (t) => t.replace(/\$[A-Za-z_]\w*/g, (v) => vars[v] !== undefined ? vars[v] : v);
+        const lines = conf.split("\n");
+        for (var i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (line.startsWith("#"))
+                continue;
+            if (line.endsWith("{")) { depth++; continue; }
+            if (line === "}") { depth = Math.max(0, depth - 1); continue; }
+            if (depth > 0)
+                continue;
+            var m = line.match(/^set\s+(\$\w+)\s+(.+)$/);
+            if (m) {
+                vars[m[1]] = m[2].replace(/^"(.*)"$/, "$1");
+                continue;
+            }
+            m = line.match(/^bindsym\s+(?:--\S+\s+)*(\S+)\s+(.+)$/);
+            if (!m)
+                continue;
+            const keys = expand(m[1]).replace(/\bMod4\b/g, "Mod").replace(/\bMod1\b/g, "Alt");
+            const cmd = expand(m[2]);
+            items.push({ title: describeI3Bind(cmd), sub: keys, glyph: Icons.keyboard,
+                         run: () => Quickshell.execDetached(["i3-msg", cmd]) });
+        }
+        return items;
+    }
+
+    function describeI3Bind(cmd) {
+        const ex = cmd.match(/^exec\s+(?:--no-startup-id\s+)?(.+)$/);
+        if (ex) {
+            const w = words(ex[1]);
+            if (w.slice(0, 4).join(" ") === "qs ipc call pill")
+                return "Open " + w[4];
+            return "Run " + w.map(a => a.replace(/^~\/(dotfiles\/)?(\.config\/)?/, "")).join(" ");
+        }
+        return cmd.charAt(0).toUpperCase() + cmd.slice(1);
     }
 
     /** Splits `"a" "b c" d` into ["a", "b c", "d"]. */

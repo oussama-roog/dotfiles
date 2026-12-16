@@ -6,7 +6,9 @@ import Quickshell.Io
 /**
  * cliphist bridge: keeps a warm in-memory snapshot of the clipboard history so
  * the clipboard surface opens instantly without shelling out on demand. A
- * wl-paste watcher fires on every clipboard change; after a short debounce the
+ * wl-paste watcher fires on every clipboard change (on X11, where nothing else
+ * feeds cliphist, Qt's clipboard signal stores the new content with xclip
+ * first); after a short debounce the
  * missing image previews are decoded to small pngs (stale ones pruned),
  * then `cliphist list` is re-read into `entries`. Thumbnails are written before
  * the list lands so image delegates never bind to a not-yet-existing file. A
@@ -121,7 +123,14 @@ Singleton {
     function copy(entry) {
         if (!/^\d+$/.test(String(entry.id)))
             return;
-        Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | cliphist decode | wl-copy", "_", String(entry.id)]);
+        if (Session.x11) {
+            // xclip needs the type, or an image would be offered as text.
+            var fmt = entry.isImage ? String(entry.label).split(" ")[0].toLowerCase() : "";
+            var target = entry.isImage ? ["-t", "image/" + (fmt === "jpg" ? "jpeg" : fmt)] : [];
+            Quickshell.execDetached(["sh", "-c", "id=$1; shift; printf '%s' \"$id\" | cliphist decode | xclip -selection clipboard \"$@\"", "_", String(entry.id)].concat(target));
+        } else {
+            Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | cliphist decode | wl-copy", "_", String(entry.id)]);
+        }
     }
 
     function wipe() {
@@ -172,7 +181,7 @@ Singleton {
     Process {
         id: watchProc
         command: ["wl-paste", "--watch", "echo", "x"]
-        running: true
+        running: !Session.x11
         stdout: SplitParser {
             onRead: debounce.restart()
         }
@@ -182,7 +191,44 @@ Singleton {
     Timer {
         id: respawn
         interval: 2000
-        onTriggered: watchProc.running = true
+        onTriggered: watchProc.running = !Session.x11
+    }
+
+    // ─── X11: store each clipboard change ourselves ──────────────────────────
+    /**
+     * Qt watches the X11 CLIPBOARD selection (XFixes) and Quickshell relays
+     * every change. Images are stored as their own type, text as text; content
+     * a password manager marks secret is skipped. A change landing while a
+     * store runs replays once it ends.
+     */
+    property bool storeAgain: false
+
+    Connections {
+        target: Session.x11 ? Quickshell : null
+        function onClipboardTextChanged() {
+            if (storeProc.running)
+                root.storeAgain = true;
+            else
+                storeProc.running = true;
+        }
+    }
+
+    Process {
+        id: storeProc
+        command: ["sh", "-c",
+            "t=$(xclip -selection clipboard -t TARGETS -o 2>/dev/null) || exit 0; "
+            + "printf '%s\\n' \"$t\" | grep -qx 'x-kde-passwordManagerHint' && exit 0; "
+            + "img=$(printf '%s\\n' \"$t\" | grep -m1 -xE 'image/(png|jpeg|gif|bmp|webp)'); "
+            + "if [ -n \"$img\" ]; then xclip -selection clipboard -t \"$img\" -o | cliphist store; "
+            + "elif printf '%s\\n' \"$t\" | grep -qxE 'UTF8_STRING|STRING|TEXT|text/plain.*'; then xclip -selection clipboard -o | cliphist store; fi"]
+        onExited: {
+            if (root.storeAgain) {
+                root.storeAgain = false;
+                running = true;
+            } else {
+                debounce.restart();
+            }
+        }
     }
 
     Timer {

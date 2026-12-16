@@ -7,7 +7,7 @@ import "../widgets"
 
 /**
  * Web-app launcher surface: search over a fixed list of sites. Enter or a click
- * focuses the site's existing niri window, or opens it in Brave --app mode.
+ * focuses the site's existing window (niri or i3), or opens it in Brave --app mode.
  */
 PillSurface {
     id: root
@@ -51,11 +51,9 @@ PillSurface {
     function activate() {
         if (selectedIndex < 0 || selectedIndex >= results.length)
             return;
-        Quickshell.execDetached(["bash", "-c",
-            "domain=$(echo \"$1\" | sed -E 's|https?://||; s|/.*||'); "
-            + "wid=$(niri msg -j windows | jq -r --arg d \"$domain\" '.[] | select(.app_id | contains($d)) | .id' | head -n1); "
-            + "if [ -n \"$wid\" ]; then niri msg action focus-window --id \"$wid\"; else brave --app=\"$1\"; fi",
-            "_", results[selectedIndex].url]);
+        var url = results[selectedIndex].url;
+        var domain = url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+        Session.focusApp(domain, ["brave", "--app=" + url]);
         root.requestClose();
     }
 

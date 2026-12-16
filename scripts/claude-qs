@@ -15,7 +15,7 @@ Subcommands:
     hook          a Claude Code hook (event JSON on stdin); never prints, never blocks
     statusline    Claude Code's status line (session JSON on stdin); prints the line
     sweep         drops sessions whose claude process is gone
-    focus <id>    focuses the terminal window (niri) running that session
+    focus <id>    focuses the terminal window (niri or i3) running that session
     forget <id>   removes a session from the list
 
 Statuses: idle (started, no prompt yet), working, waiting (permission prompt),
@@ -420,7 +420,7 @@ def focus(sid):
     s = sessions.get(sid)
     if not s:
         return
-    by_pid = qa.niri_windows()
+    by_pid = qa.windows()
     if by_pid is None:
         return
     if qa.focus_session(s, by_pid) or s.get("viewer"):

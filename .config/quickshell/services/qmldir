@@ -12,3 +12,4 @@ singleton Taskwarrior Taskwarrior.qml
 singleton Theme Theme.qml
 singleton Themes Themes.qml
 singleton Walls Walls.qml
+singleton Session Session.qml

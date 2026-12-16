@@ -46,10 +46,10 @@ Singleton {
         run(path);
     }
 
-    /** Remember the pick in the state file and fade to it with awww. */
+    /** Remember the pick in the state file and show it (awww fade on niri, feh on i3). */
     function run(path) {
         applyProc.command = ["bash", "-c",
-            "echo \"$1\" > \"$2\"; awww img \"$1\" --transition-type fade --transition-fps 60",
+            "echo \"$1\" > \"$2\"; " + Session.wallpaperCmd,
             "_", path, root.stateFile];
         applyProc.running = true;
     }

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Focus the first window whose app id / class / instance / title contains
+# <token> (case-insensitive), under niri or i3. With a command after the token,
+# run it when no window matches.
+#
+#   qs-focus-app <token> [command args...]
+#
+# Used by quickshell: notifications raise their app, web apps focus their
+# existing window or open a new one.
+set -u
+
+token=${1:-}
+shift || true
+[[ -n $token ]] || exit 2
+
+focus_niri() {
+    local wid
+    wid=$(niri msg -j windows 2>/dev/null | jq -r --arg q "${token,,}" \
+        'first(.[] | select(((.app_id // "") | ascii_downcase | contains($q))
+                         or ((.title // "") | ascii_downcase | contains($q))) | .id) // empty')
+    [[ -n $wid ]] && niri msg action focus-window --id "$wid"
+}
+
+focus_i3() {
+    # i3 criteria are PCRE: escape the token, then match it anywhere.
+    local re key
+    re=$(printf '%s' "$token" | sed -e 's/[][\\.^$*+?(){}|/]/\\&/g' -e 's/"/\\"/g')
+    for key in instance class title; do
+        if i3-msg -t command "[$key=\"(?i)$re\"] focus" 2>/dev/null | grep -q '"success":true'; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+    focus_niri && exit 0
+else
+    focus_i3 && exit 0
+fi
+
+(($#)) && exec "$@"
+exit 1

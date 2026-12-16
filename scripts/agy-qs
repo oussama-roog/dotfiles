@@ -12,7 +12,7 @@ Subcommands:
                   own permission rules stay in charge
     statusline    agy's status line (session JSON on stdin); prints the line
     sweep         drops sessions whose agy process is gone
-    focus <id>    focuses the terminal window (niri) running that conversation
+    focus <id>    focuses the terminal window (niri or i3) running that conversation
     forget <id>   removes a conversation from the list
 
 agy's hooks are SessionStart (on the first prompt), PreInvocation (before
@@ -362,7 +362,7 @@ def sweep():
 def focus(sid):
     with State() as st:
         s = dict(st.data["sessions"].get(sid) or {})
-    by_pid = qa.niri_windows()
+    by_pid = qa.windows()
     if s and by_pid is not None:
         qa.focus_session(s, by_pid)
 

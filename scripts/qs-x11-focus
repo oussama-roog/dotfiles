@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Keyboard focus for quickshell's overlay on X11 (i3).
+#
+# On X11 the overlay is an override-redirect popup: i3 doesn't manage it, so it
+# never hands it keyboard focus. Like rofi, we take X input focus ourselves
+# while a surface is open, and give it back to i3's focused window on close.
+# i3 never learns that focus left, so its focused window is the one to return to.
+#
+#   qs-x11-focus grab <pid> <x> <y> <w> <h>   focus <pid>'s window at that geometry
+#   qs-x11-focus release <pid>                give focus back, if we still hold it
+set -u
+
+# The overlay: a mapped window of <pid> covering exactly the given rectangle.
+overlay() {
+    local pid=$1 x=$2 y=$3 w=$4 h=$5 win X Y WIDTH HEIGHT
+    for win in $(xdotool search --onlyvisible --pid "$pid" 2>/dev/null); do
+        eval "$(xdotool getwindowgeometry --shell "$win" | grep -E '^(X|Y|WIDTH|HEIGHT)=')"
+        if [[ $X == "$x" && $Y == "$y" && $WIDTH == "$w" && $HEIGHT == "$h" ]]; then
+            echo "$win"
+            return 0
+        fi
+    done
+    return 1
+}
+
+case "${1:-}" in
+grab)
+    [[ $# -eq 6 ]] || exit 2
+    # Right after a surface opens the window may still be re-shaping; retry.
+    for _ in 1 2 3 4 5; do
+        if win=$(overlay "$2" "$3" "$4" "$5" "$6"); then
+            exec xdotool windowraise "$win" windowfocus --sync "$win"
+        fi
+        sleep 0.05
+    done
+    exit 1
+    ;;
+release)
+    [[ $# -eq 2 ]] || exit 2
+    cur=$(xdotool getwindowfocus 2>/dev/null) || exit 0
+    # Only if focus is still ours: if i3 moved it meanwhile (a new window, a
+    # click on another window) it is already where it should be.
+    xdotool search --pid "$2" 2>/dev/null | grep -qx "$cur" || exit 0
+    win=$(i3-msg -t get_tree 2>/dev/null \
+        | jq -r 'first(.. | objects | select(.focused == true) | .window // empty) // empty')
+    if [[ -n $win ]]; then
+        xdotool windowfocus "$win" 2>/dev/null && exit 0
+    fi
+    # Empty workspace: no window to focus, hand focus to the root window.
+    root=$(xdotool search --maxdepth 0 --name '' 2>/dev/null | head -n1)
+    [[ -n $root ]] && xdotool windowfocus "$root" 2>/dev/null
+    exit 0
+    ;;
+*)
+    echo "usage: qs-x11-focus grab <pid> <x> <y> <w> <h> | release <pid>" >&2
+    exit 2
+    ;;
+esac

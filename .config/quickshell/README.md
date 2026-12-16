@@ -1,4 +1,4 @@
-# Quickshell for niri
+# Quickshell for niri and i3
 
 A single morphing "pill" at the top of the screen. At rest it shows the clock
 in the middle with CPU on the left and RAM on the right; it grows in place into
@@ -15,7 +15,8 @@ search field and the sliding selection highlight are borrowed from Ambxst.
 ## Layout
 
 ```
-shell.qml           entry point: windows per monitor, IPC, open/close
+shell.qml           entry point: windows per monitor (niri or i3), IPC, open/close
+Overlay.qml         what the overlay window draws: the pill and its two dots
 Pill.qml            the pill: rest bar, morph animation, hosts everything below
 Osd.qml             volume / brightness / battery / now-playing flash
 NotifPill.qml       notification dot beside the notch, stretches into the toast
@@ -46,6 +47,7 @@ widgets/            small reusable pieces
   WheelScroller.qml   mouse-wheel scrolling for Flickables
 
 services/           singletons holding state and talking to the system
+  Session.qml         niri vs i3: clipboard, window focus, logout, wallpaper
   Theme.qml           colours (from colors.json) and fonts
   Motion.qml          animation timings
   Icons.qml           Phosphor icon codepoints
@@ -87,6 +89,33 @@ wallpaper, wiping the clipboard) need a press-and-hold.
 
 In the agents centre `j`/`k` pick a session, `Enter` jumps to its terminal
 (through tmux when it runs there) and `x` drops it from the list.
+
+## i3 (X11)
+
+The same config runs under i3; `Session.x11` (Qt's platform is `xcb`)
+switches the few things that differ. Started from `~/.config/i3/config`
+along with picom, and bound to the same keys as on niri.
+
+- **picom is required.** The overlay is a transparent window; without a
+  compositor X11 draws it black. `~/.config/picom/picom.conf` is minimal
+  (xrender, no shadows/fading/blur) so nothing else changes.
+- **Windows.** The top strip is an X11 dock (i3 reserves its 38 px). The
+  overlay can't be a dock too: i3 would give a full-screen dock the whole
+  screen. Instead it's an override-redirect `PopupWindow` anchored to the strip,
+  which i3 doesn't manage, so it stays above every window.
+- **Keyboard.** i3 never focuses an unmanaged window, so while a surface is
+  open `scripts/qs-x11-focus` takes X input focus (as rofi does) and gives it
+  back to i3's focused window on close. If i3 takes focus away (a new window,
+  a workspace switch) the surface closes.
+- **Mask.** On X11 a window's mask also clips what it draws, so at rest it's
+  padded around the pills to keep the notch ears and shadows; the padding
+  swallows clicks a few pixels below the notch.
+- **Clipboard.** Nothing feeds cliphist on X11 (no `wl-paste --watch`), so
+  `Cliphist.qml` stores each change itself (xclip, images as images). History
+  is only recorded while the shell runs.
+- **Elsewhere:** `:` in the launcher lists i3's `bindsym`s, Logout is
+  `i3-msg exit`, wallpapers go through feh, notifications and the agents
+  centre focus windows with `i3-msg` (`scripts/qs-focus-app`, `qs_agent.py`).
 
 ## Claude Code
 

@@ -32,7 +32,7 @@ PillSurface {
     readonly property var actions: [
         { label: "Lock",     icon: Icons.lock,     confirm: false, argv: ["loginctl", "lock-session"] },
         { label: "Sleep",    icon: Icons.suspend,  confirm: false, argv: ["systemctl", "suspend"] },
-        { label: "Logout",   icon: Icons.logout,   confirm: true,  argv: ["niri", "msg", "action", "quit", "--skip-confirmation"] },
+        { label: "Logout",   icon: Icons.logout,   confirm: true,  argv: Session.logoutArgv },
         { label: "Restart",  icon: Icons.reboot,   confirm: true,  argv: ["systemctl", "reboot"] },
         { label: "Shutdown", icon: Icons.shutdown, confirm: true,  argv: ["systemctl", "poweroff"] }
     ]

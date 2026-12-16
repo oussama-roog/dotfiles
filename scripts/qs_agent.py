@@ -13,7 +13,8 @@ file that services/AgentSource.qml watches:
 Statuses: idle, working, waiting (permission prompt), question, done.
 
 This module holds what does not depend on the agent: the locked state file,
-text trimming, tmux lookups, and focusing the terminal a session runs in.
+text trimming, tmux lookups, and focusing the terminal a session runs in
+(niri or i3).
 """
 
 import fcntl
@@ -156,18 +157,42 @@ def forget(directory, sid):
             st.dirty = True
 
 
-def niri_windows():
-    """{pid: window id} of every niri window, or None when niri can't be asked."""
+def windows():
+    """
+    {pid: argv that focuses that window} for every window of the session
+    quickshell runs in, niri (Wayland) or i3 (X11); None when it can't be asked.
+    """
+    if os.environ.get("WAYLAND_DISPLAY"):
+        try:
+            found = json.loads(run(["niri", "msg", "-j", "windows"]) or "null")
+        except ValueError:
+            return None
+        if not isinstance(found, list):
+            return None
+        return {w["pid"]: ["niri", "msg", "action", "focus-window", "--id", str(w["id"])]
+                for w in found if w.get("pid")}
     try:
-        windows = json.loads(run(["niri", "msg", "-j", "windows"]) or "[]")
+        tree = json.loads(run(["i3-msg", "-t", "get_tree"]) or "null")
     except ValueError:
         return None
-    return {w.get("pid"): w.get("id") for w in windows if w.get("pid")}
+    if not isinstance(tree, dict):
+        return None
+    out, stack = {}, [tree]
+    while stack:
+        node = stack.pop()
+        wid = node.get("window")
+        if wid:
+            pid = run(["xdotool", "getwindowpid", str(wid)]).strip()
+            if pid.isdigit():
+                out[int(pid)] = ["i3-msg", f"[id={wid}] focus"]
+        stack.extend(node.get("nodes", []))
+        stack.extend(node.get("floating_nodes", []))
+    return out
 
 
 def focus_session(s, by_pid):
     """
-    Focuses the niri window whose process is an ancestor of the session; True
+    Focuses the window whose process is an ancestor of the session; True
     if one was found. Under tmux the agent process hangs off the tmux server,
     so the pane is selected first and the walk starts from a client showing
     that tmux session, or, when none is, from a client switched over to it.
@@ -192,6 +217,6 @@ def focus_session(s, by_pid):
         return False
     for pid in ancestors(int(start)):
         if pid in by_pid:
-            run(["niri", "msg", "action", "focus-window", "--id", str(by_pid[pid])])
+            run(by_pid[pid])
             return True
     return False
