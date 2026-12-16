@@ -13,6 +13,9 @@
     ghostty
     kitty
 
+    # Review agent-written diffs in the terminal
+    unstable.tuicr # vim-keyed PR-style review; comments go back to the agent
+
     go
     nodejs
     python313
