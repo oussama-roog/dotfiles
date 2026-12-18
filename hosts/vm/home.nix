@@ -19,6 +19,12 @@
   home.username = "oussama";
   home.homeDirectory = "/home/oussama";
 
+  # Work git identity on the VM (overrides the default in modules/home/base.nix)
+  programs.git.settings.user = {
+    name = "oussama.gouga";
+    email = "oussama.gouga@satim.dz";
+  };
+
   home.sessionVariables = {
     NODE_EXTRA_CA_CERTS = "/etc/ssl/certs/ca-certificates.crt";
   };

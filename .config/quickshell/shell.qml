@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.I3
 import Quickshell.Wayland
 import "services"
 
@@ -25,14 +26,16 @@ import "services"
  * Surfaces open via `qs ipc call pill <name>`: launcher, web, clipboard,
  * wallpaper, power, themes, notifications, agents (`claude` is
  * the same), tasks. `hide` closes whatever is open.
+ *
+ * On i3 the overlay is unmanaged, so it would sit above fullscreen windows.
+ * It hides while the workspace shown on its monitor has a fullscreen window
+ * (a surface opened by key still shows), and `toggleBar` hides it by hand.
  */
 ShellRoot {
     id: root
 
     property string openMon: ""
     property string openSurface: ""
-
-    Component.onCompleted: Themes.refresh()
 
     IpcHandler {
         target: "pill"
@@ -47,6 +50,74 @@ ShellRoot {
         function claude(): void        { root.toggle("agents"); }
         function tasks(): void         { root.toggle("tasks"); }
         function hide(): void          { root.close(); }
+        function toggleBar(): void     { root.barHidden = !root.barHidden; }
+    }
+
+    /** Hidden by hand (`toggleBar`). */
+    property bool barHidden: false
+    /** i3 output name -> whether its visible workspace has a fullscreen window. */
+    property var fullscreenOutputs: ({})
+
+    function overlayHidden(screen) {
+        return root.barHidden || root.fullscreenOutputs[screen.name] === true;
+    }
+
+    // ─── i3 fullscreen tracking ─────────────────────────────────────────────
+
+    /** Any window/workspace change: re-read the tree (coalesced). */
+    I3IpcListener {
+        subscriptions: Session.x11 ? ["window", "workspace"] : []
+        onIpcEvent: treeDelay.restart()
+    }
+
+    Timer {
+        id: treeDelay
+        interval: 50
+        onTriggered: if (!treeProc.running) treeProc.running = true
+    }
+
+    Component.onCompleted: {
+        Themes.refresh();
+        if (Session.x11)
+            treeDelay.start();
+    }
+
+    Process {
+        id: treeProc
+        command: ["i3-msg", "-t", "get_tree"]
+        stdout: StdioCollector {
+            onStreamFinished: root.readTree(text)
+        }
+    }
+
+    function readTree(json) {
+        var tree;
+        try { tree = JSON.parse(json); } catch (e) { return; }
+
+        function hasFullscreen(node, mode) {
+            // i3 marks every workspace fullscreen_mode 1; only containers count.
+            if (node.type !== "workspace" && node.fullscreen_mode === mode)
+                return true;
+            var kids = (node.nodes || []).concat(node.floating_nodes || []);
+            for (var i = 0; i < kids.length; i++)
+                if (hasFullscreen(kids[i], mode))
+                    return true;
+            return false;
+        }
+
+        // fullscreen_mode 2 = "fullscreen global": covers every output.
+        var global = hasFullscreen(tree, 2);
+        var result = {};
+        (tree.nodes || []).forEach(function (output) {
+            if (output.name.indexOf("__") === 0)
+                return;
+            var content = (output.nodes || []).find(function (n) { return n.type === "con"; });
+            var visible = null;
+            if (content && content.focus && content.focus.length > 0)
+                visible = (content.nodes || []).find(function (w) { return w.id === content.focus[0]; });
+            result[output.name] = global || (visible !== null && visible !== undefined && hasFullscreen(visible, 1));
+        });
+        root.fullscreenOutputs = result;
     }
 
     function toggle(surface) {
@@ -174,7 +245,7 @@ ShellRoot {
                 anchor.rect.y: 0
                 implicitWidth: x11.modelData.width
                 implicitHeight: x11.modelData.height
-                visible: true
+                visible: x11.surfaceOpen || !root.overlayHidden(x11.modelData)
                 color: "transparent"
 
                 /**

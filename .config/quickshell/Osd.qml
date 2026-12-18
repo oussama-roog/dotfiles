@@ -42,7 +42,7 @@ Item {
 
     readonly property var sink: Pipewire.defaultAudioSink
     readonly property bool muted: sink && sink.audio ? sink.audio.muted : false
-    readonly property real volume: sink && sink.audio ? Math.max(0, Math.min(1, sink.audio.volume)) : 0
+    readonly property real volume: sink && sink.audio ? Math.max(0, Math.min(2, sink.audio.volume)) : 0
 
     /**
      * Every flash keeps the rest pill's height and only ever widens: a track
@@ -184,7 +184,7 @@ Item {
             id: meterPct
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: 32 * root.s
+            width: 38 * root.s
             horizontalAlignment: Text.AlignRight
             text: Math.round(meter.value * 100) + "%"
             color: meter.muted ? Theme.textDim : Theme.text
@@ -208,9 +208,21 @@ Item {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
-                width: parent.width * meter.value
+                width: parent.width * Math.min(1, meter.value)
                 radius: parent.radius
                 color: meter.muted ? Theme.accentDim : Theme.accent
+                Behavior on width { NumberAnimation { duration: Motion.fast } }
+                Behavior on color { ColorAnimation { duration: Motion.fast } }
+            }
+
+            // Boost past 100% (volume goes to 200%): a second, brighter pass over the full bar.
+            Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: parent.width * Math.max(0, Math.min(1, meter.value - 1))
+                radius: parent.radius
+                color: meter.muted ? Theme.textDim : Theme.textBright
                 Behavior on width { NumberAnimation { duration: Motion.fast } }
                 Behavior on color { ColorAnimation { duration: Motion.fast } }
             }

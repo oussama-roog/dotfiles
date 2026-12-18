@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, pkgs, lib, ... }:
 
 {
   # Basic home-manager settings
@@ -22,13 +22,13 @@
   # Media player control daemon
   services.playerctld.enable = true;
 
-  # Git configuration
+  # Git configuration (identity is a default; hosts can override it, e.g. hosts/vm/home.nix)
   programs.git = {
     enable = true;
     settings = {
       user = {
-        email = "oussamaroog@gmail.com";
-        name = "oussama-roog";
+        email = lib.mkDefault "oussamaroog@gmail.com";
+        name = lib.mkDefault "oussama-roog";
       };
       init.defaultBranch = "main";
     };
