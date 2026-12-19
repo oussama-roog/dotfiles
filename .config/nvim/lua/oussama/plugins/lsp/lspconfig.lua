@@ -4,7 +4,15 @@ return {
 	dependencies = {
 		"saghen/blink.cmp",
 		{ "antosha417/nvim-lsp-file-operations", config = true },
-		{ "folke/neodev.nvim", opts = {} },
+		{
+			"folke/lazydev.nvim",
+			ft = "lua",
+			opts = {
+				library = {
+					{ path = "${3rd}/luv/library", words = { "vim%.uv" } },
+				},
+			},
+		},
 	},
 	config = function()
 		local blink_cmp = require("blink.cmp")
@@ -13,12 +21,14 @@ return {
 
 		local on_attach = function(client, bufnr)
 			local keymap = vim.keymap.set
-			local opts = { buffer = bufnr, silent = true }
+			local function opts(desc)
+				return { buffer = bufnr, silent = true, desc = desc }
+			end
 
-			keymap({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, { desc = "Code Action", unpack(opts) })
-			keymap("n", "<leader>rn", vim.lsp.buf.rename, { desc = "Rename Symbol", unpack(opts) })
-			keymap("n", "<leader>rs", ":LspRestart<CR>", { desc = "Restart LSP", unpack(opts) })
-			keymap("n", "<leader>xx", vim.diagnostic.open_float, { desc = "Show line diagnostics" })
+			keymap({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, opts("Code Action"))
+			keymap("n", "<leader>rn", vim.lsp.buf.rename, opts("Rename Symbol"))
+			keymap("n", "<leader>rs", ":LspRestart<CR>", opts("Restart LSP"))
+			keymap("n", "<leader>xx", vim.diagnostic.open_float, opts("Show line diagnostics"))
 		end
 
 		local servers = {
@@ -29,10 +39,6 @@ return {
 			clangd = {
 				cmd = { "clangd" },
 				filetypes = { "c", "cpp", "objc", "objcpp", "cuda", "proto" },
-			},
-			angularls = {
-				cmd = { "ngserver", "--stdio", "--tsProbeLocations", "", "--ngProbeLocations", "" },
-				filetypes = { "typescript", "html", "typescriptreact", "typescript.tsx" },
 			},
 			cssls = {
 				cmd = { "vscode-css-language-server", "--stdio" },
@@ -113,11 +119,8 @@ return {
 				settings = {
 					Lua = {
 						runtime = { version = "LuaJIT" },
-						diagnostics = { globals = { "vim" } },
-						workspace = {
-							library = vim.api.nvim_get_runtime_file("", true),
-							checkThirdParty = false,
-						},
+						-- lazydev.nvim injects the Neovim runtime + only the plugins you require()
+						workspace = { checkThirdParty = false },
 						telemetry = { enable = false },
 						hint = {
 							enable = true,
@@ -128,10 +131,6 @@ return {
 			gopls = {
 				cmd = { "gopls" },
 				filetypes = { "go", "gomod", "gowork", "gotmpl" },
-				root_dir = function(fname)
-					local util = require("lspconfig.util")
-					return util.root_pattern("go.work", "go.mod", ".git")(fname)
-				end,
 				settings = {
 					gopls = {
 						analyses = {
@@ -163,9 +162,8 @@ return {
 			sqls = {
 				cmd = { "sqls" },
 				filetypes = { "sql", "mysql" },
-				root_dir = function(fname)
-					local util = require("lspconfig.util")
-					return util.root_pattern(".sqls.yml", ".git")(fname) or vim.fn.getcwd()
+				root_dir = function(bufnr, on_dir)
+					on_dir(vim.fs.root(bufnr, { ".sqls.yml", ".git" }) or vim.fn.getcwd())
 				end,
 				settings = {
 					sqls = {
@@ -192,25 +190,9 @@ return {
 			)
 		end
 
-		-- Auto-start LSP servers based on filetype
-		vim.api.nvim_create_autocmd("FileType", {
-			callback = function(args)
-				local ft = vim.bo[args.buf].filetype
-
-				-- Start appropriate LSP servers for this filetype
-				for server_name, config in pairs(servers) do
-					if config.filetypes and vim.tbl_contains(config.filetypes, ft) then
-						-- Get the full config including capabilities and on_attach
-						local full_config = vim.tbl_deep_extend("force", {
-							capabilities = capabilities,
-							on_attach = on_attach,
-						}, config)
-
-						vim.lsp.start(full_config, { bufnr = args.buf })
-					end
-				end
-			end,
-		})
+		-- vim.lsp.enable handles root detection and reuses one client per root,
+		-- instead of spawning a new server for every buffer.
+		vim.lsp.enable(vim.tbl_keys(servers))
 
 		vim.diagnostic.config({
 			-- virtual_lines = true,

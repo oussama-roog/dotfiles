@@ -11,7 +11,6 @@ return {
 					typescript = { "prettier" },
 					javascriptreact = { "prettier" },
 					typescriptreact = { "prettier" },
-					angularls = { "prettier" },
 					css = { "prettier" },
 					scss = { "prettier" },
 					html = { "prettier" },

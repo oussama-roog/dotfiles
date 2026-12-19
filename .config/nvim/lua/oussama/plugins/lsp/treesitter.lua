@@ -27,7 +27,6 @@ return {
 			},
 			-- ensure these language parsers are installed
 			ensure_installed = {
-				"angular",
 				"python",
 				"json",
 				"javascript",

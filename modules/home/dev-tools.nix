@@ -7,7 +7,6 @@
     gopls
     vscode-langservers-extracted
     tailwindcss-language-server
-    angular-language-server
     pyright
     clang-tools
     bash-language-server
